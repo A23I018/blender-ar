@@ -169,7 +169,17 @@ document.getElementById("startButton")
     });
 
     video.srcObject = stream;
+
+    video.setAttribute("autoplay", "");
+    video.setAttribute("playsinline", "");
+    video.muted = true;
+
+    await new Promise((resolve) => {
+      video.onloadedmetadata = resolve;
+    });
+
     await video.play();
+    console.log("カメラ起動成功");
 
     video.onloadedmetadata = () => {
       const w = video.videoWidth;
