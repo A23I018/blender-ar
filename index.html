@@ -1,13 +1,14 @@
+
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport"
-        content="width=device-width, initial-scale=1.0">
+<meta charset="UTF-8">
+<meta name="viewport"
+      content="width=device-width, initial-scale=1">
 
-  <title>丸い穴認識 AR表示</title>
+<title>丸い穴認識 AR</title>
 
-  <!-- 3Dモデル表示 -->
+<!-- 3Dモデル表示 -->
 <script type="module"
 src="https://ajax.googleapis.com/ajax/libs/model-viewer/4.0.0/model-viewer.min.js">
 </script>
@@ -169,17 +170,7 @@ document.getElementById("startButton")
     });
 
     video.srcObject = stream;
-
-    video.setAttribute("autoplay", "");
-    video.setAttribute("playsinline", "");
-    video.muted = true;
-
-    await new Promise((resolve) => {
-      video.onloadedmetadata = resolve;
-    });
-
     await video.play();
-    console.log("カメラ起動成功");
 
     video.onloadedmetadata = () => {
       const w = video.videoWidth;
