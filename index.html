@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="ja">
 <head>
@@ -8,12 +7,12 @@
 
 <title>丸い穴認識 AR</title>
 
-<!-- 3Dモデル表示 -->
+<!-- 3Dモデル表示用 -->
 <script type="module"
 src="https://ajax.googleapis.com/ajax/libs/model-viewer/4.0.0/model-viewer.min.js">
 </script>
 
-<!-- OpenCV.js -->
+<!-- OpenCV.js：円の認識用 -->
 <script src="https://docs.opencv.org/4.x/opencv.js"></script>
 
 <style>
@@ -36,12 +35,15 @@ src="https://ajax.googleapis.com/ajax/libs/model-viewer/4.0.0/model-viewer.min.j
     background: #222;
   }
 
+  /* カメラ映像 */
   #video {
     width: 100%;
     height: 100%;
     display: block;
+    object-fit: contain;
   }
 
+  /* 円を描くキャンバス */
   #canvas {
     position: absolute;
     inset: 0;
@@ -50,6 +52,7 @@ src="https://ajax.googleapis.com/ajax/libs/model-viewer/4.0.0/model-viewer.min.j
     pointer-events: none;
   }
 
+  /* 3Dモデル */
   #model {
     position: absolute;
     display: none;
@@ -82,11 +85,13 @@ src="https://ajax.googleapis.com/ajax/libs/model-viewer/4.0.0/model-viewer.min.j
 
 <h2>丸い穴を認識するAR</h2>
 
-<p>ペットボトルの飲み口などをカメラに映してください。</p>
+<p>
+  ペットボトルの飲み口などをカメラに映してください。
+</p>
 
 <div id="cameraStage">
 
-  <!-- スマホのカメラ映像 -->
+  <!-- スマートフォンのカメラ映像 -->
   <video id="video"
          autoplay
          muted
@@ -96,7 +101,7 @@ src="https://ajax.googleapis.com/ajax/libs/model-viewer/4.0.0/model-viewer.min.j
   <!-- 円を描画するキャンバス -->
   <canvas id="canvas"></canvas>
 
-  <!-- 3Dモデル -->
+  <!-- Blenderから書き出した3Dモデル -->
   <model-viewer
     id="model"
     src="model.glb"
@@ -116,6 +121,11 @@ src="https://ajax.googleapis.com/ajax/libs/model-viewer/4.0.0/model-viewer.min.j
 <button id="stopButton">停止</button>
 
 <script>
+
+// ========================================
+// HTMLの要素を取得
+// ========================================
+
 const video = document.getElementById("video");
 const canvas = document.getElementById("canvas");
 const ctx = canvas.getContext("2d");
@@ -124,135 +134,379 @@ const stage = document.getElementById("cameraStage");
 const model = document.getElementById("model");
 const status = document.getElementById("status");
 
+
+// ========================================
+// 変数
+// ========================================
+
 let stream = null;
 let timer = null;
+
 let cameraReady = false;
 let processing = false;
 
-let src, gray, blurred, circles;
+let src = null;
+let gray = null;
+let blurred = null;
+let circles = null;
 
-// OpenCVの準備
-function initOpenCV() {
-  if (cameraReady) return;
 
-  if (typeof cv === "undefined" || !cv.Mat) {
-    if (typeof cv !== "undefined") {
-      cv.onRuntimeInitialized = initOpenCV;
+// ========================================
+// OpenCVの読み込みを待つ
+// ========================================
+
+async function waitForOpenCV() {
+
+  status.textContent =
+    "画像認識ライブラリを読み込んでいます...";
+
+  // 最大20秒間待つ
+  for (let i = 0; i < 100; i++) {
+
+    if (
+      typeof cv !== "undefined" &&
+      cv.Mat &&
+      cv.HoughCircles
+    ) {
+      cameraReady = true;
+      return true;
     }
-    return;
+
+    await new Promise(resolve => {
+      setTimeout(resolve, 200);
+    });
   }
 
-  cameraReady = true;
-  status.textContent = "準備完了！カメラを起動してください。";
+  cameraReady = false;
+  return false;
 }
 
-if (typeof cv !== "undefined" && cv.Mat) {
-  initOpenCV();
-} else if (typeof cv !== "undefined") {
-  cv.onRuntimeInitialized = initOpenCV;
+
+// ========================================
+// OpenCVの画像処理用データを作成
+// ========================================
+
+function createOpenCVMat() {
+
+  // 以前の画像データがあれば削除
+  deleteOpenCVMat();
+
+  const processWidth = 640;
+
+  const processHeight = Math.round(
+    processWidth * video.videoHeight / video.videoWidth
+  );
+
+  // 円検出用キャンバスのサイズ
+  canvas.width = processWidth;
+  canvas.height = processHeight;
+
+  // カラー画像
+  src = new cv.Mat(
+    processHeight,
+    processWidth,
+    cv.CV_8UC4
+  );
+
+  // グレースケール画像
+  gray = new cv.Mat(
+    processHeight,
+    processWidth,
+    cv.CV_8UC1
+  );
+
+  // ぼかし処理用画像
+  blurred = new cv.Mat(
+    processHeight,
+    processWidth,
+    cv.CV_8UC1
+  );
+
+  // 検出した円を保存する
+  circles = new cv.Mat();
 }
 
+
+// ========================================
+// OpenCVの画像データを削除
+// ========================================
+
+function deleteOpenCVMat() {
+
+  if (src) {
+    src.delete();
+    src = null;
+  }
+
+  if (gray) {
+    gray.delete();
+    gray = null;
+  }
+
+  if (blurred) {
+    blurred.delete();
+    blurred = null;
+  }
+
+  if (circles) {
+    circles.delete();
+    circles = null;
+  }
+}
+
+
+// ========================================
+// カメラ停止処理
+// ========================================
+
+function stopCamera() {
+
+  // 円検出を停止
+  if (timer) {
+    clearInterval(timer);
+    timer = null;
+  }
+
+  // カメラを停止
+  if (stream) {
+    stream.getTracks().forEach(track => {
+      track.stop();
+    });
+
+    stream = null;
+  }
+
+  // カメラ映像を解除
+  video.srcObject = null;
+
+  // 3Dモデルを隠す
+  model.style.display = "none";
+
+  // OpenCVの画像データを削除
+  deleteOpenCVMat();
+
+  // キャンバスを消す
+  ctx.clearRect(
+    0,
+    0,
+    canvas.width,
+    canvas.height
+  );
+}
+
+
+// ========================================
 // カメラ起動
+// ========================================
+
 document.getElementById("startButton")
 .addEventListener("click", async () => {
 
-  if (!cameraReady) {
-    status.textContent = "画像認識ライブラリを読み込み中です。";
-    return;
-  }
-
   try {
+
+    // すでにカメラが起動していたら停止
+    stopCamera();
+
+    status.textContent =
+      "カメラを起動しています...";
+
+    // カメラが使えるか確認
+    if (!navigator.mediaDevices ||
+        !navigator.mediaDevices.getUserMedia) {
+
+      status.textContent =
+        "このブラウザではカメラを使用できません。HTTPSで開いてください。";
+
+      return;
+    }
+
+    // ====================================
+    // カメラを起動
+    // ====================================
+
     stream = await navigator.mediaDevices.getUserMedia({
       video: {
-        facingMode: { ideal: "environment" }
+        facingMode: {
+          ideal: "environment"
+        }
       },
       audio: false
     });
 
     video.srcObject = stream;
+
+    // 映像の準備を待つ
+    const metadataReady =
+      video.readyState >= 1
+        ? Promise.resolve()
+        : new Promise((resolve, reject) => {
+
+            video.addEventListener(
+              "loadedmetadata",
+              resolve,
+              { once: true }
+            );
+
+            video.addEventListener(
+              "error",
+              reject,
+              { once: true }
+            );
+          });
+
     await video.play();
+    await metadataReady;
 
-    video.onloadedmetadata = () => {
-      const w = video.videoWidth;
-      const h = video.videoHeight;
+    // カメラ映像の幅と高さ
+    const w = video.videoWidth;
+    const h = video.videoHeight;
 
-      // カメラ映像と同じ縦横比にする
-      const displayWidth = Math.min(
-        window.innerWidth,
-        window.innerHeight * 0.8 * w / h
+    if (!w || !h) {
+      throw new Error(
+        "カメラ映像のサイズを取得できませんでした。"
       );
+    }
 
-      stage.style.width = displayWidth + "px";
-      stage.style.aspectRatio = w + " / " + h;
+    // ====================================
+    // カメラ画面の表示サイズを設定
+    // ====================================
 
-      // 処理用画像を縮小
-      const processWidth = 640;
-      const processHeight =
-        Math.round(processWidth * h / w);
+    const displayWidth = Math.min(
+      window.innerWidth,
+      window.innerHeight * 0.8 * w / h
+    );
 
-      canvas.width = processWidth;
-      canvas.height = processHeight;
+    stage.style.width =
+      displayWidth + "px";
 
-      src = new cv.Mat(
-        processHeight, processWidth, cv.CV_8UC4
-      );
+    stage.style.aspectRatio =
+      w + " / " + h;
 
-      gray = new cv.Mat(
-        processHeight, processWidth, cv.CV_8UC1
-      );
+    // ====================================
+    // OpenCVの読み込みを待つ
+    // ====================================
 
-      blurred = new cv.Mat(
-        processHeight, processWidth, cv.CV_8UC1
-      );
+    const ready = await waitForOpenCV();
 
-      circles = new cv.Mat();
+    if (!ready) {
 
       status.textContent =
-        "カメラ起動中。丸い穴を探しています。";
+        "OpenCVの読み込みに失敗しました。ページを再読み込みしてください。";
 
-      if (timer) clearInterval(timer);
-      timer = setInterval(detectCircle, 150);
-    };
+      stopCamera();
+      return;
+    }
+
+    // ====================================
+    // OpenCVの画像処理データを作成
+    // ====================================
+
+    createOpenCVMat();
+
+    // ====================================
+    // 円検出を開始
+    // ====================================
+
+    status.textContent =
+      "カメラ起動成功！丸い穴を探しています。";
+
+    timer = setInterval(
+      detectCircle,
+      150
+    );
 
   } catch (error) {
+
+    console.error(
+      "カメラエラー:",
+      error
+    );
+
+    stopCamera();
+
     status.textContent =
-      "カメラを起動できません。HTTPSとカメラの許可を確認してください。";
-    console.error(error);
+      "カメラエラー: " +
+      error.name +
+      " / " +
+      error.message;
   }
+
 });
 
+
+// ========================================
 // 円形の穴を検出
+// ========================================
+
 function detectCircle() {
 
-  if (!stream || !video.videoWidth ||
-      !cameraReady || processing) return;
+  // カメラやOpenCVの準備ができていなければ終了
+  if (
+    !stream ||
+    !video.videoWidth ||
+    !cameraReady ||
+    !src ||
+    processing
+  ) {
+    return;
+  }
 
   processing = true;
 
   try {
-    // カメラ画像を縮小して読み込む
+
+    // ====================================
+    // カメラ画像をキャンバスに描画
+    // ====================================
+
     ctx.drawImage(
-      video, 0, 0, canvas.width, canvas.height
+      video,
+      0,
+      0,
+      canvas.width,
+      canvas.height
     );
 
+    // カメラ画像を取得
     const image = ctx.getImageData(
-      0, 0, canvas.width, canvas.height
+      0,
+      0,
+      canvas.width,
+      canvas.height
     );
 
+    // OpenCVに画像データを渡す
     src.data.set(image.data);
 
+
+    // ====================================
     // グレースケールに変換
+    // ====================================
+
     cv.cvtColor(
-      src, gray, cv.COLOR_RGBA2GRAY
+      src,
+      gray,
+      cv.COLOR_RGBA2GRAY
     );
 
+
+    // ====================================
     // ノイズを軽減
+    // ====================================
+
     cv.GaussianBlur(
-      gray, blurred,
-      new cv.Size(9, 9), 2, 2
+      gray,
+      blurred,
+      new cv.Size(9, 9),
+      2,
+      2
     );
 
+
+    // ====================================
     // 円を検出
+    // ====================================
+
     cv.HoughCircles(
       blurred,
       circles,
@@ -265,10 +519,22 @@ function detectCircle() {
       180
     );
 
+
+    // ====================================
     // キャンバスをクリア
+    // ====================================
+
     ctx.clearRect(
-      0, 0, canvas.width, canvas.height
+      0,
+      0,
+      canvas.width,
+      canvas.height
     );
+
+
+    // ====================================
+    // 円が検出された場合
+    // ====================================
 
     if (circles.cols > 0) {
 
@@ -277,20 +543,48 @@ function detectCircle() {
       const y = circles.data32F[1];
       const r = circles.data32F[2];
 
-      // 緑色の円を描く
+
+      // ==================================
+      // 緑色の円を描画
+      // ==================================
+
       ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
+
+      ctx.arc(
+        x,
+        y,
+        r,
+        0,
+        Math.PI * 2
+      );
+
       ctx.strokeStyle = "#00ff66";
       ctx.lineWidth = 4;
       ctx.stroke();
 
-      // 中心点
+
+      // ==================================
+      // 円の中心点を描画
+      // ==================================
+
       ctx.beginPath();
-      ctx.arc(x, y, 5, 0, Math.PI * 2);
+
+      ctx.arc(
+        x,
+        y,
+        5,
+        0,
+        Math.PI * 2
+      );
+
       ctx.fillStyle = "#ff3333";
       ctx.fill();
 
-      // 画面表示サイズへの変換
+
+      // ==================================
+      // 画面表示サイズに変換
+      // ==================================
+
       const scale =
         stage.clientWidth / canvas.width;
 
@@ -298,27 +592,51 @@ function detectCircle() {
       const screenY = y * scale;
       const screenR = r * scale;
 
-      // モデルを穴の位置に表示
-      const modelWidth = screenR * 3;
-      const modelHeight = screenR * 3.5;
 
-      model.style.width = modelWidth + "px";
-      model.style.height = modelHeight + "px";
+      // ==================================
+      // 3Dモデルの表示サイズ
+      // ==================================
 
-      model.style.left = screenX + "px";
+      const modelWidth =
+        screenR * 3;
+
+      const modelHeight =
+        screenR * 3.5;
+
+
+      // ==================================
+      // 3Dモデルを円の位置に表示
+      // ==================================
+
+      model.style.width =
+        modelWidth + "px";
+
+      model.style.height =
+        modelHeight + "px";
+
+      model.style.left =
+        screenX + "px";
+
       model.style.top =
         (screenY - screenR * 1.3) + "px";
 
       model.style.transform =
         "translate(-50%, -50%)";
 
-      model.style.display = "block";
+      model.style.display =
+        "block";
+
+
+      // ==================================
+      // 状態表示
+      // ==================================
 
       status.textContent =
         "丸い形を検出しました！";
 
     } else {
 
+      // 円が見つからなければモデルを隠す
       model.style.display = "none";
 
       status.textContent =
@@ -326,41 +644,30 @@ function detectCircle() {
     }
 
   } catch (error) {
-    console.error(error);
+
+    console.error(
+      "円の検出エラー:",
+      error
+    );
+
   } finally {
+
     processing = false;
   }
 }
 
-// カメラ停止
+
+// ========================================
+// 停止ボタン
+// ========================================
+
 document.getElementById("stopButton")
 .addEventListener("click", () => {
 
-  if (timer) {
-    clearInterval(timer);
-    timer = null;
-  }
+  stopCamera();
 
-  if (stream) {
-    stream.getTracks().forEach(track => track.stop());
-    stream = null;
-  }
-
-  video.srcObject = null;
-  model.style.display = "none";
-
-  if (src) {
-    src.delete();
-    gray.delete();
-    blurred.delete();
-    circles.delete();
-
-    src = gray = blurred = circles = null;
-  }
-
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-  status.textContent = "カメラを停止しました。";
+  status.textContent =
+    "カメラを停止しました。";
 });
 
 </script>
