@@ -1,821 +1,1007 @@
-
 <!DOCTYPE html>
 <html lang="ja">
-
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport"
-        content="width=device-width, initial-scale=1.0">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>丸い穴に3Dモデルを置く</title>
 
-  <title>円認識テスト</title>
-
-  <style>
-    body {
-      margin: 0;
-      padding: 15px;
-      background: #171717;
-      color: white;
-      font-family: sans-serif;
-      text-align: center;
-    }
-
-    h2 {
-      margin: 15px 0;
-    }
-
-    p {
-      font-size: 14px;
-      line-height: 1.7;
-    }
-
-    /* カメラ表示エリア */
-    #cameraStage {
-      position: relative;
-      width: 100%;
-      max-width: 640px;
-      margin: 15px auto;
-      overflow: hidden;
-      background: #000;
-    }
-
-    /* カメラ映像 */
-    #video {
-      display: block;
-      width: 100%;
-      height: auto;
-    }
-
-    /* 円の検出結果を表示 */
-    #overlay {
-      position: absolute;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 100%;
-      pointer-events: none;
-    }
-
-    /* OpenCV処理用キャンバス */
-    #processCanvas {
-      display: none;
-    }
-
-    /* 状態表示 */
-    #status {
-      margin: 15px auto;
-      min-height: 25px;
-      font-size: 15px;
-      color: #00ff88;
-    }
-
-    /* ボタン */
-    button {
-      padding: 13px 25px;
-      margin: 8px;
-      border: none;
-      border-radius: 10px;
-      font-size: 16px;
-      color: white;
-      background: #168b50;
-      cursor: pointer;
-    }
-
-    #stopButton {
-      background: #9b3030;
-    }
-
-    button:disabled {
-      opacity: 0.5;
-    }
-
-  </style>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    overflow: hidden; background: #000; color: #fff;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif;
+    touch-action: none; overscroll-behavior: none;
+  }
+  #video, #demoCanvas {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: cover; background: #111;
+  }
+  #demoCanvas { display: none; }
+  #glCanvas, #overlayCanvas {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    pointer-events: none;
+  }
+  #overlayCanvas { z-index: 3; }
+  #glCanvas { z-index: 2; }
+  #status {
+    position: absolute; z-index: 5;
+    top: calc(env(safe-area-inset-top, 0px) + 10px); left: 50%;
+    transform: translateX(-50%);
+    max-width: 92vw; padding: 8px 14px; border-radius: 999px;
+    background: rgba(0,0,0,.55); backdrop-filter: blur(8px);
+    font-size: 14px; line-height: 1.4; text-align: center; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis;
+  }
+  #status.found { background: rgba(10,110,55,.72); }
+  #status.error { background: rgba(150,30,30,.78); white-space: normal; }
+  #startCard {
+    position: absolute; z-index: 6; left: 50%; top: 50%;
+    transform: translate(-50%, -50%);
+    width: min(92vw, 430px); padding: 22px 20px;
+    border-radius: 18px; background: rgba(18,18,22,.88);
+    backdrop-filter: blur(12px); text-align: center;
+    box-shadow: 0 12px 40px rgba(0,0,0,.5);
+  }
+  #startCard h1 { font-size: 20px; margin: 0 0 10px; }
+  #startCard p { font-size: 14px; line-height: 1.7; margin: 0 0 16px; color: #ddd; }
+  .bigButton {
+    display: block; width: 100%; padding: 15px; margin: 10px 0;
+    border: none; border-radius: 12px; font-size: 17px; font-weight: 700;
+    color: #fff; background: #178a4c; cursor: pointer;
+  }
+  .bigButton.secondary { background: #3a3f4a; font-size: 15px; font-weight: 600; }
+  #panel {
+    position: absolute; z-index: 5; left: 8px; right: 8px;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 8px);
+    padding: 10px 12px; border-radius: 16px;
+    background: rgba(12,12,16,.72); backdrop-filter: blur(10px);
+    font-size: 13px;
+  }
+  #panel .row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+  #panel label { flex: 0 0 86px; color: #ddd; }
+  #panel input[type="range"] { flex: 1; min-width: 0; }
+  #panel select {
+    flex: 1; min-width: 0; padding: 7px; border-radius: 8px;
+    border: 1px solid #555; background: #222; color: #fff; font-size: 14px;
+  }
+  .smallButton {
+    flex: 1; padding: 10px 6px; border: none; border-radius: 10px;
+    background: #2c6e49; color: #fff; font-size: 14px; font-weight: 600;
+    text-align: center; cursor: pointer;
+  }
+  .smallButton.gray { background: #3a3f4a; }
+  #modelFile { display: none; }
+  .checkLabel { flex: 1 !important; display: flex; align-items: center; gap: 6px; }
+  #debug { color: #9fd8b4; font-size: 12px; min-height: 16px; text-align: center; }
+</style>
 </head>
-
 <body>
 
-  <h2>円認識テスト</h2>
+<video id="video" autoplay muted playsinline></video>
+<canvas id="demoCanvas" width="640" height="480"></canvas>
+<canvas id="glCanvas"></canvas>
+<canvas id="overlayCanvas"></canvas>
 
+<div id="status">準備中…</div>
+
+<div id="startCard">
+  <h1>丸い穴に3Dモデルを置く</h1>
   <p>
-    カメラに丸いものを映してください。<br>
-    円を認識すると緑色の線で囲みます。
+    カメラで丸い穴（暗い丸・楕円）を認識して、その位置に3Dモデルを表示します。<br>
+    カメラを使うには <b>HTTPS</b> のページで開く必要があります。
   </p>
+  <button id="startButton" class="bigButton">📷 カメラを起動</button>
+  <button id="demoButton" class="bigButton secondary">カメラなしでデモを見る</button>
+</div>
 
-  <!-- カメラ表示 -->
-  <div id="cameraStage">
-
-    <video id="video"
-           autoplay
-           muted
-           playsinline>
-    </video>
-
-    <canvas id="overlay"></canvas>
-
+<div id="panel">
+  <div class="row">
+    <label for="modelFile" class="smallButton">🧊 Blenderの .glb を選ぶ</label>
+    <input type="file" id="modelFile" accept=".glb,.gltf,model/gltf-binary,model/gltf+json">
+    <button id="stopButton" class="smallButton gray">停止</button>
   </div>
-
-  <!-- OpenCV処理用 -->
-  <canvas id="processCanvas"></canvas>
-
-  <!-- 状態表示 -->
-  <div id="status">
-    OpenCVを読み込んでいます...
+  <div class="row">
+    <label>検出の感度</label>
+    <input type="range" id="sensitivity" min="0" max="100" value="55">
   </div>
+  <div class="row">
+    <label>モデルの大きさ</label>
+    <input type="range" id="modelSize" min="30" max="200" value="90">
+  </div>
+  <div class="row">
+    <label>穴の明るさ</label>
+    <select id="holeBrightness">
+      <option value="dark" selected>暗い穴</option>
+      <option value="bright">明るい穴（光が漏れる穴）</option>
+    </select>
+  </div>
+  <div class="row">
+    <label>モデルの向き</label>
+    <select id="orientationMode">
+      <option value="upright" selected>直立（壁・床どちらでも見やすい）</option>
+      <option value="normal">穴の面に垂直（床の穴でリアル）</option>
+    </select>
+  </div>
+  <div class="row">
+    <label class="checkLabel"><input type="checkbox" id="rotateCheck"> ゆっくり回転</label>
+    <label class="checkLabel"><input type="checkbox" id="frameCheck" checked> 検出枠を表示</label>
+  </div>
+  <div id="debug"></div>
+</div>
 
-  <!-- ボタン -->
-  <button id="startButton" disabled>
-    カメラを起動
-  </button>
+<script>
 
-  <button id="stopButton">
-    停止
-  </button>
+/* ===== DETECTION CORE START ===== */
+(function (global) {
+  'use strict';
 
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
 
-  <script>
+  function sampleBilinear(arr, w, h, x, y) {
+    x = clamp(x, 0, w - 1.001); y = clamp(y, 0, h - 1.001);
+    var x0 = x | 0, y0 = y | 0, fx = x - x0, fy = y - y0;
+    var i = y0 * w + x0;
+    return arr[i] * (1 - fx) * (1 - fy) + arr[i + 1] * fx * (1 - fy) +
+           arr[i + w] * (1 - fx) * fy + arr[i + w + 1] * fx * fy;
+  }
 
-    // =====================================
-    // ① HTMLの要素を取得
-    // =====================================
+  function blurGray(src, w, h) {
+    var tmp = new Float32Array(w * h), out = new Float32Array(w * h);
+    var x, y, i;
+    for (y = 0; y < h; y++) {
+      for (x = 0; x < w; x++) {
+        i = y * w + x;
+        var xl = x > 0 ? i - 1 : i, xr = x < w - 1 ? i + 1 : i;
+        tmp[i] = (src[xl] + 2 * src[i] + src[xr]) * 0.25;
+      }
+    }
+    for (y = 0; y < h; y++) {
+      for (x = 0; x < w; x++) {
+        i = y * w + x;
+        var yu = y > 0 ? i - w : i, yd = y < h - 1 ? i + w : i;
+        out[i] = (tmp[yu] + 2 * tmp[i] + tmp[yd]) * 0.25;
+      }
+    }
+    return out;
+  }
 
-    const video = document.getElementById("video");
+  function sobel(gray, w, h) {
+    var gx = new Float32Array(w * h), gy = new Float32Array(w * h),
+        mag = new Float32Array(w * h);
+    for (var y = 1; y < h - 1; y++) {
+      for (var x = 1; x < w - 1; x++) {
+        var i = y * w + x;
+        var vx = (gray[i - w + 1] + 2 * gray[i + 1] + gray[i + w + 1] -
+                  gray[i - w - 1] - 2 * gray[i - 1] - gray[i + w - 1]) * 0.25;
+        var vy = (gray[i + w - 1] + 2 * gray[i + w] + gray[i + w + 1] -
+                  gray[i - w - 1] - 2 * gray[i - w] - gray[i - w + 1]) * 0.25;
+        gx[i] = vx; gy[i] = vy;
+        mag[i] = Math.sqrt(vx * vx + vy * vy);
+      }
+    }
+    return { gx: gx, gy: gy, mag: mag };
+  }
 
-    const overlay = document.getElementById("overlay");
+  function otsu(gray, w, h) {
+    var hist = new Float64Array(256), n = w * h, i, v;
+    for (i = 0; i < n; i++) hist[clamp(Math.round(gray[i]), 0, 255)]++;
+    var sum = 0;
+    for (v = 0; v < 256; v++) sum += v * hist[v];
+    var sumB = 0, wB = 0, best = -1, threshold = 127;
+    for (v = 0; v < 256; v++) {
+      wB += hist[v];
+      if (wB === 0) continue;
+      var wF = n - wB;
+      if (wF === 0) break;
+      sumB += v * hist[v];
+      var mB = sumB / wB, mF = (sum - sumB) / wF;
+      var between = wB * wF * (mB - mF) * (mB - mF);
+      if (between > best) { best = between; threshold = v; }
+    }
+    var darkSum = 0, darkN = 0, lightSum = 0, lightN = 0;
+    for (i = 0; i < n; i++) {
+      if (gray[i] <= threshold) { darkSum += gray[i]; darkN++; }
+      else { lightSum += gray[i]; lightN++; }
+    }
+    return {
+      threshold: threshold,
+      darkMean: darkN ? darkSum / darkN : 0,
+      lightMean: lightN ? lightSum / lightN : 255,
+      darkFraction: darkN / n
+    };
+  }
 
-    const ctx = overlay.getContext("2d");
+  function evaluateCandidate(ctx, cand, mask) {
+    var w = ctx.w, h = ctx.h, K = 48;
+    var cosA = Math.cos(cand.angle), sinA = Math.sin(cand.angle);
+    var contrastSum = 0, contrastHit = 0, edgeHit = 0, valid = 0, ringSum = 0;
+    var shapeErrSum = 0, shapeCount = 0;
 
-    const processCanvas =
-      document.getElementById("processCanvas");
+    for (var k = 0; k < K; k++) {
+      var t = (k / K) * Math.PI * 2;
+      var lx = cand.major * Math.cos(t), ly = cand.minor * Math.sin(t);
+      var px = cand.cx + lx * cosA - ly * sinA;
+      var py = cand.cy + lx * sinA + ly * cosA;
+      if (px < 2 || py < 2 || px > w - 3 || py > h - 3) continue;
+      valid++;
+      var dx = px - cand.cx, dy = py - cand.cy;
+      var inner = sampleBilinear(ctx.gray, w, h, cand.cx + dx * 0.70, cand.cy + dy * 0.70);
+      var outer = sampleBilinear(ctx.gray, w, h, cand.cx + dx * 1.30, cand.cy + dy * 1.30);
+      var contrast = outer - inner;
+      contrastSum += contrast;
+      ringSum += Math.min(inner, outer) - sampleBilinear(ctx.gray, w, h, px, py);
+      if (contrast > 10) contrastHit++;
+      if (sampleBilinear(ctx.mag, w, h, px, py) > 24) edgeHit++;
+      if (mask) {
+        var expected = Math.sqrt(dx * dx + dy * dy);
+        var seen = false, missRun = 0, exitDist = -1;
+        for (var s = 0.25; s <= 1.6; s += 0.04) {
+          var mx = Math.round(cand.cx + dx * s);
+          var my = Math.round(cand.cy + dy * s);
+          if (mx < 0 || my < 0 || mx >= w || my >= h) break;
+          if (mask[my * w + mx]) { seen = true; missRun = 0; }
+          else if (seen) {
+            missRun++;
+            if (missRun >= 2) { exitDist = expected * (s - 0.04); break; }
+          }
+        }
+        var err = exitDist > 0 ? Math.abs(exitDist - expected) / expected : 0.6;
+        shapeErrSum += Math.min(err, 0.6);
+        shapeCount++;
+      }
+    }
+    if (valid < K * 0.5) return null;
 
-    const processCtx =
-      processCanvas.getContext("2d", {
-        willReadFrequently: true
+    var contrastMean = contrastSum / valid;
+    var contrastCoverage = contrastHit / valid;
+    var edgeCoverage = edgeHit / valid;
+    var shapeScore = mask && shapeCount
+      ? clamp(1 - (shapeErrSum / shapeCount) * 4.5, 0, 1)
+      : edgeCoverage;
+
+    var ringContrast = ringSum / valid;
+    var score;
+    if (mask) {
+      score = 0.30 * contrastCoverage +
+              0.22 * clamp(contrastMean / 42, 0, 1) +
+              0.26 * shapeScore +
+              0.22 * edgeCoverage;
+    } else {
+      // 輪だけの円：内側は暗くないので、輪郭線自体の暗さとエッジで採点
+      score = 0.42 * edgeCoverage +
+              0.30 * clamp(ringContrast / 38, 0, 1) +
+              0.28 * Math.max(contrastCoverage * clamp(contrastMean / 42, 0, 1),
+                              clamp(ringContrast / 38, 0, 1) * edgeCoverage);
+    }
+
+    if (cand.fillRatio != null) {
+      var fillScore = clamp(1 - Math.abs(Math.log(Math.max(cand.fillRatio, 0.01))) * 0.9, 0, 1);
+      score = score * 0.88 + fillScore * 0.12;
+    }
+    if (cand.bboxRatio != null && cand.bboxRatio > 0.88) score *= 0.60;
+
+    cand.score = score;
+    cand.contrastMean = contrastMean;
+    cand.contrastCoverage = contrastCoverage;
+    cand.edgeCoverage = edgeCoverage;
+    cand.shapeScore = shapeScore;
+    return cand;
+  }
+
+  function candidatesFromMask(ctx, mask, source) {
+    var w = ctx.w, h = ctx.h, n = w * h;
+    var visited = new Uint8Array(n);
+    var stack = new Int32Array(n);
+    var results = [];
+    var minArea = n * 0.0018, maxArea = n * 0.50;
+    var maxSemi = Math.min(w, h) * 0.58;
+
+    for (var start = 0; start < n; start++) {
+      if (!mask[start] || visited[start]) continue;
+      var sp = 0;
+      stack[sp++] = start; visited[start] = 1;
+      var area = 0, sumX = 0, sumY = 0, sumXX = 0, sumYY = 0, sumXY = 0;
+      var minX = w, maxX = 0, minY = h, maxY = 0;
+
+      while (sp > 0) {
+        var idx = stack[--sp];
+        var x = idx % w, y = (idx / w) | 0;
+        area++; sumX += x; sumY += y;
+        sumXX += x * x; sumYY += y * y; sumXY += x * y;
+        if (x < minX) minX = x; if (x > maxX) maxX = x;
+        if (y < minY) minY = y; if (y > maxY) maxY = y;
+        if (x > 0     && mask[idx - 1] && !visited[idx - 1]) { visited[idx - 1] = 1; stack[sp++] = idx - 1; }
+        if (x < w - 1 && mask[idx + 1] && !visited[idx + 1]) { visited[idx + 1] = 1; stack[sp++] = idx + 1; }
+        if (y > 0     && mask[idx - w] && !visited[idx - w]) { visited[idx - w] = 1; stack[sp++] = idx - w; }
+        if (y < h - 1 && mask[idx + w] && !visited[idx + w]) { visited[idx + w] = 1; stack[sp++] = idx + w; }
+      }
+
+      if (area < minArea || area > maxArea) continue;
+      var bw = maxX - minX + 1, bh = maxY - minY + 1;
+      if (bw < 14 || bh < 14 || bw > w * 0.97 || bh > h * 0.97) continue;
+
+      var cx = sumX / area, cy = sumY / area;
+      var cxx = sumXX / area - cx * cx;
+      var cyy = sumYY / area - cy * cy;
+      var cxy = sumXY / area - cx * cy;
+      var half = (cxx + cyy) / 2;
+      var disc = Math.sqrt(Math.max(0, Math.pow((cxx - cyy) / 2, 2) + cxy * cxy));
+      var major = 2 * Math.sqrt(Math.max(half + disc, 0.01));
+      var minor = 2 * Math.sqrt(Math.max(half - disc, 0.01));
+      if (major > maxSemi || minor < 7) continue;
+      if (minor / major < 0.30) continue;
+
+      var cand = {
+        cx: cx, cy: cy, major: major, minor: minor,
+        angle: 0.5 * Math.atan2(2 * cxy, cxx - cyy),
+        source: source,
+        fillRatio: area / (Math.PI * major * minor),
+        bboxRatio: (Math.PI * major * minor) / (bw * bh)
+      };
+      var evaluated = evaluateCandidate(ctx, cand, mask);
+      if (evaluated) results.push(evaluated);
+    }
+    return results;
+  }
+
+  function houghCandidates(ctx) {
+    var w = ctx.w, h = ctx.h;
+    var aw = Math.ceil(w / 2), ah = Math.ceil(h / 2);
+    var acc = new Float32Array(aw * ah);
+    var minR = Math.max(13, Math.min(w, h) * 0.055);
+    var maxR = Math.min(w, h) * 0.50;
+    var radii = [];
+    for (var r = minR; r <= maxR; r *= 1.12) radii.push(r);
+
+    function vote(cx, cy, weight) {
+      var ax = Math.round(cx / 2), ay = Math.round(cy / 2);
+      if (ax >= 0 && ay >= 0 && ax < aw && ay < ah) acc[ay * aw + ax] += weight;
+    }
+
+    for (var y = 2; y < h - 2; y += 2) {
+      for (var x = 2; x < w - 2; x += 2) {
+        var i = y * w + x, m = ctx.mag[i];
+        if (m < 34) continue;
+        var ux = ctx.gx[i] / m, uy = ctx.gy[i] / m;
+        var weight = clamp(m / 90, 0.4, 1.4);
+        for (var j = 0; j < radii.length; j++) {
+          var rr = radii[j];
+          vote(x - ux * rr, y - uy * rr, weight);
+          vote(x + ux * rr, y + uy * rr, weight * 0.45);
+        }
+      }
+    }
+
+    var order = [];
+    for (var a = 0; a < acc.length; a++) if (acc[a] > 10) order.push(a);
+    order.sort(function (p, q) { return acc[q] - acc[p]; });
+
+    var peaks = [];
+    for (var o = 0; o < order.length && peaks.length < 6; o++) {
+      var px = (order[o] % aw) * 2, py = ((order[o] / aw) | 0) * 2;
+      var tooClose = false;
+      for (var q2 = 0; q2 < peaks.length; q2++) {
+        var ddx = peaks[q2].cx - px, ddy = peaks[q2].cy - py;
+        if (ddx * ddx + ddy * ddy < 18 * 18) { tooClose = true; break; }
+      }
+      if (!tooClose) peaks.push({ cx: px, cy: py });
+    }
+
+    var results = [];
+    peaks.forEach(function (peak) {
+      var best = null;
+      for (var rr2 = minR; rr2 <= maxR; rr2 += 3) {
+        var cand = { cx: peak.cx, cy: peak.cy, major: rr2, minor: rr2, angle: 0, source: 'hough' };
+        var ev = evaluateCandidate(ctx, cand, null);
+        if (ev && (!best || ev.score > best.score)) best = ev;
+      }
+      if (best) {
+        for (var dr = -3; dr <= 3; dr += 1) {
+          var r3 = best.major + dr;
+          if (r3 < minR || r3 > maxR) continue;
+          var cand2 = { cx: peak.cx, cy: peak.cy, major: r3, minor: r3, angle: 0, source: 'hough' };
+          var ev2 = evaluateCandidate(ctx, cand2, null);
+          if (ev2 && ev2.score > best.score) best = ev2;
+        }
+        results.push(best);
+      }
+    });
+    return results;
+  }
+
+  function detectHole(rgba, w, h, opts) {
+    opts = opts || {};
+    var darkDelta = opts.darkDelta != null ? opts.darkDelta : 16;
+    var minScore = opts.minScore != null ? opts.minScore : 0.52;
+    var n = w * h, i;
+
+    var raw = new Float32Array(n);
+    for (i = 0; i < n; i++) {
+      var lum = 0.299 * rgba[i * 4] + 0.587 * rgba[i * 4 + 1] + 0.114 * rgba[i * 4 + 2];
+      raw[i] = opts.invert ? 255 - lum : lum;
+    }
+    var gray = blurGray(blurGray(raw, w, h), w, h);
+    var grad = sobel(gray, w, h);
+    var ctx = { gray: gray, gx: grad.gx, gy: grad.gy, mag: grad.mag, w: w, h: h };
+
+    var integral = new Float64Array((w + 1) * (h + 1));
+    for (var y = 0; y < h; y++) {
+      var rowSum = 0;
+      for (var x = 0; x < w; x++) {
+        rowSum += gray[y * w + x];
+        integral[(y + 1) * (w + 1) + x + 1] = integral[y * (w + 1) + x + 1] + rowSum;
+      }
+    }
+    var R = clamp(Math.round(Math.min(w, h) * 0.20), 16, 52);
+    var adaptiveMask = new Uint8Array(n);
+    for (var yy = 0; yy < h; yy++) {
+      var y0 = Math.max(0, yy - R), y1 = Math.min(h, yy + R + 1);
+      for (var xx = 0; xx < w; xx++) {
+        var x0 = Math.max(0, xx - R), x1 = Math.min(w, xx + R + 1);
+        var sum = integral[y1 * (w + 1) + x1] - integral[y0 * (w + 1) + x1] -
+                  integral[y1 * (w + 1) + x0] + integral[y0 * (w + 1) + x0];
+        var mean = sum / ((x1 - x0) * (y1 - y0));
+        adaptiveMask[yy * w + xx] = gray[yy * w + xx] < mean - darkDelta ? 1 : 0;
+      }
+    }
+
+    var candidates = candidatesFromMask(ctx, adaptiveMask, 'blob');
+
+    var ot = otsu(gray, w, h);
+    if (ot.darkFraction > 0.008 && ot.darkFraction < 0.62 &&
+        ot.lightMean - ot.darkMean > 34) {
+      var otsuMask = new Uint8Array(n);
+      for (i = 0; i < n; i++) otsuMask[i] = gray[i] <= ot.threshold ? 1 : 0;
+      candidates = candidates.concat(candidatesFromMask(ctx, otsuMask, 'blob-otsu'));
+    }
+
+    var best = null;
+    candidates.forEach(function (c) { if (!best || c.score > best.score) best = c; });
+
+    if ((!best || best.score < minScore) && opts.allowHough !== false) {
+      houghCandidates(ctx).forEach(function (c) {
+        if (!best || c.score > best.score) best = c;
       });
-
-    const stage =
-      document.getElementById("cameraStage");
-
-    const status =
-      document.getElementById("status");
-
-    const startButton =
-      document.getElementById("startButton");
-
-    const stopButton =
-      document.getElementById("stopButton");
-
-
-    // =====================================
-    // ② 変数
-    // =====================================
-
-    let stream = null;
-
-    let timer = null;
-
-    let cvLib = null;
-
-    let isRunning = false;
-
-    let isProcessing = false;
-
-    // OpenCVの画像データ
-    let src = null;
-
-    let gray = null;
-
-    let blurred = null;
-
-    let circles = null;
-
-
-    // =====================================
-    // ③ OpenCV.jsを読み込む
-    // =====================================
-
-    function loadOpenCV() {
-
-      return new Promise((resolve, reject) => {
-
-        let finished = false;
-
-        const startTime = Date.now();
-
-        function finish(cv) {
-
-          if (finished) return;
-
-          if (!cv || !cv.Mat ||
-              !cv.HoughCircles) {
-            return;
-          }
-
-          finished = true;
-
-          cvLib = cv;
-
-          console.log("OpenCVの読み込み完了");
-
-          resolve(cv);
-
-        }
-
-
-        // OpenCV初期化時の設定
-        window.Module = {
-
-          onRuntimeInitialized: function() {
-
-            console.log("OpenCV Runtime Ready");
-
-            checkOpenCV();
-
-          }
-
-        };
-
-
-        // OpenCVの読み込み確認
-        function checkOpenCV() {
-
-          if (finished) return;
-
-          const candidate = window.cv;
-
-          if (candidate &&
-              typeof candidate.then === "function") {
-
-            candidate.then(finish).catch(reject);
-
-            return;
-
-          }
-
-          if (candidate && candidate.Mat) {
-
-            finish(candidate);
-
-            return;
-
-          }
-
-          if (Date.now() - startTime > 30000) {
-
-            reject(
-              new Error("OpenCVの読み込みがタイムアウトしました")
-            );
-
-            return;
-
-          }
-
-          setTimeout(checkOpenCV, 100);
-
-        }
-
-
-        // OpenCV.jsを読み込む
-        const script = document.createElement("script");
-
-        script.src =
-          "https://docs.opencv.org/4.x/opencv.js";
-
-        script.async = true;
-
-        script.onload = function() {
-
-          checkOpenCV();
-
-        };
-
-        script.onerror = function() {
-
-          reject(
-            new Error("OpenCV.jsの取得に失敗しました")
-          );
-
-        };
-
-        document.head.appendChild(script);
-
+    }
+
+    if (!best) return { found: false, score: 0, source: null };
+    best.found = best.score >= minScore;
+    return best;
+  }
+
+  global.HoleDetector = { detectHole: detectHole };
+})(typeof window !== 'undefined' ? window : globalThis);
+/* ===== DETECTION CORE END ===== */
+</script>
+
+<script>
+/* =====================================================================
+   カメラ・追跡・UI（3D表示側とは window.__holeAR で受け渡し）
+   ===================================================================== */
+(function () {
+  'use strict';
+
+  var video = document.getElementById('video');
+  var demoCanvas = document.getElementById('demoCanvas');
+  var overlay = document.getElementById('overlayCanvas');
+  var octx = overlay.getContext('2d');
+  var statusEl = document.getElementById('status');
+  var debugEl = document.getElementById('debug');
+  var startCard = document.getElementById('startCard');
+
+  var processCanvas = document.createElement('canvas');
+  var processCtx = processCanvas.getContext('2d', { willReadFrequently: true });
+
+  // 3D表示側（module script）が毎フレーム読む共有状態
+  var shared = window.__holeAR = {
+    visible: false, opacity: 0,
+    screen: { cx: 0, cy: 0, major: 0, minor: 0, angle: 0 },
+    settings: { sizeFactor: 0.9, mode: 'upright', rotate: false }
+  };
+
+  var mode = 'idle'; // 'camera' | 'demo'
+  var stream = null;
+  var sourceW = 640, sourceH = 480;
+  var target = null;        // 検出結果（処理画像座標）
+  var displayed = null;     // 滑らかに追従させた表示用
+  var lastSeenAt = 0;
+  var pending = null, pendingCount = 0;
+  var lastDetectAt = 0, detectInterval = 66, frameCount = 0;
+  var lastScore = 0;
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text;
+    statusEl.className = kind || '';
+  }
+
+  function sensitivityOptions() {
+    var v = Number(document.getElementById('sensitivity').value); // 0..100
+    return {
+      darkDelta: 30 - v * 0.24,        // 感度が高いほど薄い明暗差でも拾う
+      minScore: 0.62 - v * 0.0022,     // 感度が高いほど合格ラインを下げる
+      invert: document.getElementById('holeBrightness').value === 'bright'
+    };
+  }
+
+  function setupProcessSize() {
+    // 長辺384pxに縮小して処理する（iPhoneでも15fps程度で回る）
+    var scale = 384 / Math.max(sourceW, sourceH);
+    processCanvas.width = Math.max(64, Math.round(sourceW * scale));
+    processCanvas.height = Math.max(64, Math.round(sourceH * scale));
+  }
+
+  /* 処理画像座標 → 画面座標（object-fit: cover の切り取りを考慮） */
+  function toScreen(det) {
+    var vw = window.innerWidth, vh = window.innerHeight;
+    var scale = Math.max(vw / sourceW, vh / sourceH);
+    var dispW = sourceW * scale, dispH = sourceH * scale;
+    var offX = (vw - dispW) / 2, offY = (vh - dispH) / 2;
+    var pxPerProcess = dispW / processCanvas.width;
+    return {
+      cx: offX + det.cx * pxPerProcess,
+      cy: offY + det.cy * pxPerProcess,
+      major: det.major * pxPerProcess,
+      minor: det.minor * pxPerProcess,
+      angle: det.angle
+    };
+  }
+
+  function angleLerp(a, b, t) {
+    // 楕円の角度は π 周期
+    var d = (b - a) % Math.PI;
+    if (d > Math.PI / 2) d -= Math.PI;
+    if (d < -Math.PI / 2) d += Math.PI;
+    return a + d * t;
+  }
+
+  function acceptDetection(det, now) {
+    lastScore = det.score;
+    if (!det.found) return;
+
+    // 遠くへ急に飛ぶ候補は、数フレーム連続で見えたときだけ採用
+    // （誤検出でモデルが飛び回るのを防ぐ）
+    if (target) {
+      var dx = det.cx - target.cx, dy = det.cy - target.cy;
+      var dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist > Math.max(46, target.major * 1.3) && det.score < target.score + 0.12) {
+        if (pending && Math.abs(det.cx - pending.cx) < 24 && Math.abs(det.cy - pending.cy) < 24) {
+          pendingCount++;
+        } else { pending = det; pendingCount = 1; }
+        if (pendingCount < 3) return;
+      }
+    }
+    pending = null; pendingCount = 0;
+
+    if (target && Math.abs(det.cx - target.cx) < 60 && Math.abs(det.cy - target.cy) < 60) {
+      var a = 0.45; // 位置・大きさを滑らかに
+      target = {
+        cx: target.cx + (det.cx - target.cx) * a,
+        cy: target.cy + (det.cy - target.cy) * a,
+        major: target.major + (det.major - target.major) * a,
+        minor: target.minor + (det.minor - target.minor) * a,
+        angle: angleLerp(target.angle, det.angle, a),
+        score: det.score, source: det.source
+      };
+    } else {
+      target = det;
+      if (!displayed) displayed = Object.assign({}, det);
+    }
+    lastSeenAt = now;
+  }
+
+  function runDetection(now) {
+    var src = mode === 'camera' ? video : demoCanvas;
+    if (mode === 'camera' && video.readyState < 2) return;
+    var t0 = performance.now();
+    processCtx.drawImage(src, 0, 0, processCanvas.width, processCanvas.height);
+    var image = processCtx.getImageData(0, 0, processCanvas.width, processCanvas.height);
+    var opts = sensitivityOptions();
+    // ハフ変換は重いので、見失っているときだけ・3回に1回だけ回す
+    opts.allowHough = !target && (frameCount % 3 === 0);
+    var det = window.HoleDetector.detectHole(image.data, processCanvas.width, processCanvas.height, opts);
+    acceptDetection(det, now);
+    var ms = performance.now() - t0;
+    detectInterval = Math.max(66, Math.min(200, ms * 1.6));
+    debugEl.textContent =
+      'score ' + (det.score ? det.score.toFixed(2) : '0.00') +
+      (det.source ? ' / ' + det.source : '') +
+      ' / 検出 ' + ms.toFixed(0) + 'ms' +
+      (det.found ? ' / 半径 ' + Math.round(det.major) + 'px' : '');
+  }
+
+  /* デモ用の背景：動く暗い楕円の穴＋邪魔な四角や文字 */
+  function drawDemo(now) {
+    var c = demoCanvas.getContext('2d');
+    var w = demoCanvas.width, h = demoCanvas.height;
+    var grad = c.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, '#cfd6dd'); grad.addColorStop(1, '#8d97a1');
+    c.fillStyle = grad; c.fillRect(0, 0, w, h);
+    c.strokeStyle = 'rgba(0,0,0,.18)'; c.lineWidth = 2;
+    for (var i = 0; i < 8; i++) {
+      c.beginPath(); c.moveTo(0, i * 70); c.lineTo(w, i * 70); c.stroke();
+      c.beginPath(); c.moveTo(i * 95, 0); c.lineTo(i * 95, h); c.stroke();
+    }
+    c.fillStyle = '#4a4a4a'; c.fillRect(36, 36, 90, 64);       // 四角い影（誤検出チェック）
+    c.fillStyle = '#333'; c.font = 'bold 34px sans-serif';
+    c.fillText('TEXT 123', 420, 70);                            // 文字（誤検出チェック）
+    var t = now / 1000;
+    var cx = w / 2 + Math.sin(t * 0.55) * 150;
+    var cy = h / 2 + Math.cos(t * 0.8) * 80;
+    var rx = 92 + Math.sin(t * 0.9) * 18;
+    var ry = rx * 0.72;
+    c.save(); c.translate(cx, cy); c.rotate(Math.sin(t * 0.4) * 0.35);
+    var holeGrad = c.createRadialGradient(0, 0, 8, 0, 0, rx);
+    holeGrad.addColorStop(0, '#050505'); holeGrad.addColorStop(0.85, '#161616');
+    holeGrad.addColorStop(1, '#2c2c2c');
+    c.fillStyle = holeGrad;
+    c.beginPath(); c.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = 'rgba(255,255,255,.55)'; c.lineWidth = 5;
+    c.beginPath(); c.ellipse(0, 0, rx + 3, ry + 3, 0, 0, Math.PI * 2); c.stroke();
+    c.restore();
+  }
+
+  function resizeOverlay() {
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    overlay.width = Math.round(window.innerWidth * dpr);
+    overlay.height = Math.round(window.innerHeight * dpr);
+    octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener('resize', resizeOverlay);
+  window.addEventListener('orientationchange', function () { setTimeout(resizeOverlay, 300); });
+  resizeOverlay();
+
+  function drawOverlay() {
+    octx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+    if (!shared.visible || !document.getElementById('frameCheck').checked) return;
+    var s = shared.screen;
+    octx.save();
+    octx.globalAlpha = shared.opacity;
+    octx.strokeStyle = '#00ff88'; octx.lineWidth = 3;
+    octx.beginPath();
+    octx.ellipse(s.cx, s.cy, s.major, s.minor, s.angle, 0, Math.PI * 2);
+    octx.stroke();
+    octx.fillStyle = '#ff4455';
+    octx.beginPath(); octx.arc(s.cx, s.cy, 5, 0, Math.PI * 2); octx.fill();
+    octx.restore();
+  }
+
+  function loop(now) {
+    requestAnimationFrame(loop);
+    if (mode === 'idle') return;
+    if (mode === 'demo') drawDemo(now);
+    frameCount++;
+    if (now - lastDetectAt >= detectInterval) {
+      lastDetectAt = now;
+      runDetection(now);
+    }
+
+    // 見失ったら少し待ってからフェードアウト
+    var sinceSeen = now - lastSeenAt;
+    if (target && sinceSeen > 900) { target = null; }
+    var opacity = target ? Math.max(0, Math.min(1, 1 - Math.max(0, sinceSeen - 350) / 450)) : 0;
+
+    if (target && displayed) {
+      var a = 0.20; // 表示はさらに滑らかに追従（60fps補間）
+      displayed.cx += (target.cx - displayed.cx) * a;
+      displayed.cy += (target.cy - displayed.cy) * a;
+      displayed.major += (target.major - displayed.major) * a;
+      displayed.minor += (target.minor - displayed.minor) * a;
+      displayed.angle = angleLerp(displayed.angle, target.angle, a);
+      shared.screen = toScreen(displayed);
+    }
+    shared.visible = !!target && opacity > 0.02;
+    shared.opacity = opacity;
+    shared.settings.sizeFactor = Number(document.getElementById('modelSize').value) / 100;
+    shared.settings.mode = document.getElementById('orientationMode').value;
+    shared.settings.rotate = document.getElementById('rotateCheck').checked;
+
+    if (target) setStatus('穴を検出中（score ' + lastScore.toFixed(2) + '）', 'found');
+    else setStatus(mode === 'demo' ? 'デモ：穴を探しています…' : '丸い穴にカメラを向けてください');
+
+    drawOverlay();
+  }
+  requestAnimationFrame(loop);
+
+  async function startCamera() {
+    if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setStatus('カメラはHTTPS（またはlocalhost）で開いたときだけ使えます。ファイルを直接開くと使えません。', 'error');
+      return;
+    }
+    try {
+      setStatus('カメラを起動しています…');
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: 'environment' },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 }
+        },
+        audio: false
       });
-
+      video.srcObject = stream;
+      await new Promise(function (resolve) {
+        if (video.readyState >= 1) resolve();
+        else video.onloadedmetadata = resolve;
+      });
+      await video.play();
+      sourceW = video.videoWidth || 1280;
+      sourceH = video.videoHeight || 720;
+      setupProcessSize();
+      mode = 'camera';
+      demoCanvas.style.display = 'none';
+      video.style.display = 'block';
+      startCard.style.display = 'none';
+      target = null; displayed = null;
+      setStatus('丸い穴にカメラを向けてください');
+    } catch (err) {
+      console.error(err);
+      var msg = 'カメラを起動できませんでした。';
+      if (err && err.name === 'NotAllowedError') msg = 'カメラの許可が拒否されました。Safariの設定でカメラを許可してください。';
+      if (err && err.name === 'NotFoundError') msg = 'カメラが見つかりませんでした。';
+      setStatus(msg, 'error');
     }
+  }
 
+  function stopAll() {
+    if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; }
+    video.srcObject = null;
+    mode = 'idle'; target = null; displayed = null;
+    shared.visible = false; shared.opacity = 0;
+    demoCanvas.style.display = 'none';
+    startCard.style.display = 'block';
+    octx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+    setStatus('停止しました');
+  }
 
-    // =====================================
-    // ④ OpenCVの準備
-    // =====================================
+  document.getElementById('startButton').addEventListener('click', startCamera);
+  document.getElementById('stopButton').addEventListener('click', stopAll);
+  document.getElementById('demoButton').addEventListener('click', function () {
+    if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; }
+    sourceW = demoCanvas.width; sourceH = demoCanvas.height;
+    setupProcessSize();
+    mode = 'demo';
+    video.style.display = 'none';
+    demoCanvas.style.display = 'block';
+    startCard.style.display = 'none';
+    target = null; displayed = null;
+    setStatus('デモ：穴を探しています…');
+  });
 
-    async function initializeOpenCV() {
+  setStatus(window.isSecureContext
+    ? '「カメラを起動」を押してください'
+    : '⚠ HTTPSではないためカメラは使えません（デモは動きます）',
+    window.isSecureContext ? '' : 'error');
+})();
+</script>
 
-      try {
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
 
-        status.textContent =
-          "OpenCVを読み込んでいます...";
+<script type="module">
+/* =====================================================================
+   3Dモデル表示（Three.js）
+   iPhoneのSafariはWebXR ARに未対応のため、カメラ映像の上に
+   透明な3Dキャンバスを重ね、検出した穴の位置・大きさ・傾きに
+   合わせてモデルを置く方式。
+   ===================================================================== */
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-        await loadOpenCV();
+const canvas = document.getElementById('glCanvas');
+const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
 
-        startButton.disabled = false;
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 100);
+camera.position.set(0, 0, 10);
 
-        status.textContent =
-          "OpenCVの準備が完了しました！";
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x444455, 0.9));
+const dirLight = new THREE.DirectionalLight(0xffffff, 1.6);
+dirLight.position.set(3, 6, 8);
+scene.add(dirLight);
 
-      } catch (error) {
+function resize() {
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+window.addEventListener('orientationchange', () => setTimeout(resize, 300));
+resize();
 
-        console.error(error);
-
-        status.textContent =
-          "OpenCVの読み込みに失敗しました。";
-
-      }
-
+/* モデルを「幅1・底面が原点・中心が原点の真上」に正規化する。
+   これでBlender側の原点やスケールがどうでも、穴の直径に合わせて置ける。 */
+function normalizeModel(object) {
+  const box = new THREE.Box3().setFromObject(object);
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  const width = Math.max(size.x, size.z) || 1;
+  const inner = new THREE.Group();
+  object.position.set(-center.x, -box.min.y, -center.z);
+  inner.add(object);
+  inner.scale.setScalar(1 / width);
+  const outer = new THREE.Group();
+  outer.add(inner);
+  outer.traverse((node) => {
+    if (node.isMesh && node.material) {
+      const mats = Array.isArray(node.material) ? node.material : [node.material];
+      mats.forEach((m) => { m.transparent = true; m.userData.baseOpacity = m.opacity; });
     }
+  });
+  return outer;
+}
 
+/* モデル未選択でも配置を確認できるデフォルトモデル（キノコ） */
+function makeDefaultModel() {
+  const g = new THREE.Group();
+  const stem = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.20, 0.30, 0.55, 24),
+    new THREE.MeshStandardMaterial({ color: 0xfff2dd, roughness: 0.7 })
+  );
+  stem.position.y = 0.275;
+  const cap = new THREE.Mesh(
+    new THREE.SphereGeometry(0.5, 32, 20, 0, Math.PI * 2, 0, Math.PI / 2),
+    new THREE.MeshStandardMaterial({ color: 0xe23b3b, roughness: 0.45 })
+  );
+  cap.position.y = 0.52;
+  cap.scale.y = 0.82;
+  g.add(stem, cap);
+  const spotMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 });
+  [[0.18, 0.82, 0.30], [-0.26, 0.72, 0.26], [0.02, 0.93, -0.18], [-0.12, 0.80, -0.34]]
+    .forEach(([x, y, z]) => {
+      const spot = new THREE.Mesh(new THREE.SphereGeometry(0.085, 16, 12), spotMat);
+      spot.position.set(x, y, z);
+      spot.scale.y = 0.45;
+      g.add(spot);
+    });
+  const eyeMat = new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.3 });
+  [-0.11, 0.11].forEach((x) => {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.045, 16, 12), eyeMat);
+    eye.position.set(x, 0.36, 0.24);
+    g.add(eye);
+  });
+  return normalizeModel(g);
+}
 
-    // =====================================
-    // ⑤ OpenCVの画像データを作成
-    // =====================================
+const spinGroup = new THREE.Group();   // 回転用
+const modelGroup = new THREE.Group();  // 位置・向き・スケール用
+modelGroup.add(spinGroup);
+scene.add(modelGroup);
 
-    function createOpenCVImages() {
+let currentModel = makeDefaultModel();
+spinGroup.add(currentModel);
+let mixer = null;
 
-      const width = processCanvas.width;
+/* 穴に合わせた楕円の影（接地感を出す） */
+const shadow = new THREE.Mesh(
+  new THREE.CircleGeometry(0.5, 40),
+  new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, depthWrite: false })
+);
+scene.add(shadow);
 
-      const height = processCanvas.height;
+function setModel(object, animations) {
+  spinGroup.remove(currentModel);
+  currentModel = normalizeModel(object);
+  spinGroup.add(currentModel);
+  mixer = null;
+  if (animations && animations.length) {
+    mixer = new THREE.AnimationMixer(object);
+    mixer.clipAction(animations[0]).play();
+  }
+}
 
-      src = new cvLib.Mat(
-        height,
-        width,
-        cvLib.CV_8UC4
-      );
+const loader = new GLTFLoader();
+const statusEl = document.getElementById('status');
 
-      gray = new cvLib.Mat(
-        height,
-        width,
-        cvLib.CV_8UC1
-      );
+/* ?model=model.glb のように同じフォルダのモデルを自動で読む */
+const modelParam = new URLSearchParams(location.search).get('model');
+if (modelParam) {
+  loader.load(modelParam,
+    (gltf) => setModel(gltf.scene, gltf.animations),
+    undefined,
+    () => { statusEl.textContent = 'モデル ' + modelParam + ' を読み込めませんでした'; });
+}
 
-      blurred = new cvLib.Mat(
-        height,
-        width,
-        cvLib.CV_8UC1
-      );
+/* ファイル選択でBlenderから書き出した .glb を読み込む */
+document.getElementById('modelFile').addEventListener('change', async (event) => {
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+  try {
+    const buffer = await file.arrayBuffer();
+    loader.parse(buffer, '',
+      (gltf) => {
+        setModel(gltf.scene, gltf.animations);
+        statusEl.textContent = 'モデル「' + file.name + '」を読み込みました';
+      },
+      (err) => {
+        console.error(err);
+        statusEl.textContent = 'モデルを読み込めませんでした。.glb 形式で書き出してください。';
+      });
+  } catch (err) {
+    console.error(err);
+    statusEl.textContent = 'モデルファイルを読み込めませんでした。';
+  }
+});
 
-      circles = new cvLib.Mat();
+const clock = new THREE.Clock();
+const _u = new THREE.Vector3(), _w = new THREE.Vector3(),
+      _n = new THREE.Vector3(), _z = new THREE.Vector3(),
+      _m = new THREE.Matrix4();
 
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const shared = window.__holeAR;
+
+  if (!shared || !shared.visible) {
+    modelGroup.visible = false;
+    shadow.visible = false;
+    renderer.render(scene, camera);
+    return;
+  }
+
+  const s = shared.screen;
+  const settings = shared.settings;
+  // 画面ピクセル → z=0 平面のワールド座標
+  const worldPerPx = (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.position.z)
+                     / window.innerHeight;
+  const x = (s.cx - window.innerWidth / 2) * worldPerPx;
+  const y = (window.innerHeight / 2 - s.cy) * worldPerPx;
+  const diameterWorld = s.major * 2 * worldPerPx * settings.sizeFactor;
+
+  modelGroup.visible = true;
+  modelGroup.scale.setScalar(Math.max(diameterWorld, 0.001));
+
+  if (settings.mode === 'normal') {
+    // 楕円の短軸/長軸比から穴の面の傾きを推定し、面に垂直に立てる
+    const ratio = THREE.MathUtils.clamp(s.minor / Math.max(s.major, 1), 0.15, 1);
+    const alpha = Math.acos(ratio); // 面の法線とカメラ方向のなす角
+    const theta = -s.angle;         // 画面座標（y下向き）→ ワールド座標（y上向き）
+    _u.set(Math.cos(theta), Math.sin(theta), 0);          // 長軸方向
+    _w.set(-Math.sin(theta), Math.cos(theta), 0);         // 長軸に垂直な画面内方向
+    if (_w.y < 0) { _u.multiplyScalar(-1); _w.multiplyScalar(-1); } // 奥側を画面の上と仮定
+    _n.copy(_w).multiplyScalar(Math.sin(alpha)).add(new THREE.Vector3(0, 0, Math.cos(alpha)));
+    _z.crossVectors(_u, _n).normalize();
+    _m.makeBasis(_u, _n, _z);
+    modelGroup.quaternion.setFromRotationMatrix(_m);
+    modelGroup.position.set(x, y, 0);
+  } else {
+    // 直立：画面に対してまっすぐ立たせ、足元を穴の中心より少し下に置く
+    modelGroup.quaternion.identity();
+    modelGroup.position.set(x, y - s.minor * 0.25 * worldPerPx, 0);
+  }
+
+  if (settings.rotate) spinGroup.rotation.y += dt * 0.9;
+  if (mixer) mixer.update(dt);
+
+  // 影は穴の楕円そのものに合わせる
+  shadow.visible = true;
+  shadow.position.set(x, y, -0.01);
+  shadow.scale.set(s.major * 2 * worldPerPx * settings.sizeFactor,
+                   s.minor * 2 * worldPerPx * settings.sizeFactor, 1);
+  shadow.rotation.z = -s.angle;
+  shadow.material.opacity = 0.32 * shared.opacity;
+
+  currentModel.traverse((node) => {
+    if (node.isMesh && node.material) {
+      const mats = Array.isArray(node.material) ? node.material : [node.material];
+      mats.forEach((m) => { m.opacity = (m.userData.baseOpacity ?? 1) * shared.opacity; });
     }
-
-
-    // =====================================
-    // ⑥ OpenCVのメモリを解放
-    // =====================================
-
-    function deleteOpenCVImages() {
-
-      if (src) {
-        src.delete();
-        src = null;
-      }
-
-      if (gray) {
-        gray.delete();
-        gray = null;
-      }
-
-      if (blurred) {
-        blurred.delete();
-        blurred = null;
-      }
-
-      if (circles) {
-        circles.delete();
-        circles = null;
-      }
-
-    }
-
-
-    // =====================================
-    // ⑦ カメラを起動
-    // =====================================
-
-    startButton.addEventListener(
-      "click",
-      async function() {
-
-        stopCamera();
-
-        try {
-
-          if (!cvLib) {
-
-            status.textContent =
-              "OpenCVが準備できていません。";
-
-            return;
-
-          }
-
-          if (!navigator.mediaDevices ||
-              !navigator.mediaDevices.getUserMedia) {
-
-            throw new Error(
-              "カメラを利用できません。HTTPSを確認してください。"
-            );
-
-          }
-
-          status.textContent =
-            "カメラを起動しています...";
-
-
-          // iPhoneの背面カメラを使用
-          stream =
-            await navigator.mediaDevices.getUserMedia({
-
-              video: {
-
-                facingMode: {
-                  ideal: "environment"
-                },
-
-                width: {
-                  ideal: 1280
-                },
-
-                height: {
-                  ideal: 720
-                }
-
-              },
-
-              audio: false
-
-            });
-
-
-          video.srcObject = stream;
-
-          await new Promise((resolve) => {
-
-            if (video.readyState >= 1) {
-
-              resolve();
-
-            } else {
-
-              video.onloadedmetadata = resolve;
-
-            }
-
-          });
-
-          await video.play();
-
-
-          // =================================
-          // カメラの表示サイズを設定
-          // =================================
-
-          const width = video.videoWidth;
-
-          const height = video.videoHeight;
-
-          stage.style.aspectRatio =
-            width + " / " + height;
-
-
-          // 処理画像を最大640pxに縮小
-          const processWidth = Math.min(640, width);
-
-          const processHeight = Math.round(
-            processWidth * height / width
-          );
-
-          processCanvas.width = processWidth;
-
-          processCanvas.height = processHeight;
-
-          overlay.width = processWidth;
-
-          overlay.height = processHeight;
-
-
-          // OpenCVの画像を準備
-          deleteOpenCVImages();
-
-          createOpenCVImages();
-
-
-          isRunning = true;
-
-          status.textContent =
-            "カメラ起動中。円を探しています。";
-
-
-          // 100ミリ秒ごとに円を検出
-          timer = setInterval(
-            detectCircle,
-            100
-          );
-
-        } catch (error) {
-
-          console.error(
-            "カメラ起動エラー:",
-            error
-          );
-
-          status.textContent =
-            "カメラを起動できませんでした。HTTPSとカメラの許可を確認してください。";
-
-          stopCamera();
-
-        }
-
-      }
-
-    );
-
-
-    // =====================================
-    // ⑧ 円を検出する
-    // =====================================
-
-    function detectCircle() {
-
-      if (!isRunning ||
-          !video.videoWidth ||
-          !src ||
-          isProcessing) {
-
-        return;
-
-      }
-
-      isProcessing = true;
-
-      try {
-
-        // ---------------------------------
-        // ① カメラ映像を取得
-        // ---------------------------------
-
-        processCtx.drawImage(
-          video,
-          0,
-          0,
-          processCanvas.width,
-          processCanvas.height
-        );
-
-        const image =
-          processCtx.getImageData(
-            0,
-            0,
-            processCanvas.width,
-            processCanvas.height
-          );
-
-        src.data.set(image.data);
-
-
-        // ---------------------------------
-        // ② グレースケールに変換
-        // ---------------------------------
-
-        cvLib.cvtColor(
-          src,
-          gray,
-          cvLib.COLOR_RGBA2GRAY
-        );
-
-
-        // ---------------------------------
-        // ③ 画像をぼかしてノイズを減らす
-        // ---------------------------------
-
-        cvLib.GaussianBlur(
-          gray,
-          blurred,
-          new cvLib.Size(9, 9),
-          2,
-          2,
-          cvLib.BORDER_DEFAULT
-        );
-
-
-        // ---------------------------------
-        // ④ ハフ円変換で円を検出
-        // ---------------------------------
-
-        circles.delete();
-
-        circles = new cvLib.Mat();
-
-        const minDistance = Math.max(
-          30,
-          Math.min(
-            processCanvas.width,
-            processCanvas.height
-          ) * 0.08
-        );
-
-        const maxRadius = Math.floor(
-          Math.min(
-            processCanvas.width,
-            processCanvas.height
-          ) / 2
-        );
-
-        cvLib.HoughCircles(
-
-          blurred,
-
-          circles,
-
-          cvLib.HOUGH_GRADIENT,
-
-          1.2,
-
-          minDistance,
-
-          100,
-
-          30,
-
-          10,
-
-          maxRadius
-
-        );
-
-
-        // ---------------------------------
-        // ⑤ 検出結果を表示
-        // ---------------------------------
-
-        ctx.clearRect(
-          0,
-          0,
-          overlay.width,
-          overlay.height
-        );
-
-        const count = circles.cols;
-
-        if (count > 0) {
-
-          for (let i = 0; i < count; i++) {
-
-            const x = circles.data32F[i * 3];
-
-            const y = circles.data32F[i * 3 + 1];
-
-            const radius = circles.data32F[i * 3 + 2];
-
-
-            // 円を描画
-            ctx.beginPath();
-
-            ctx.arc(
-              x,
-              y,
-              radius,
-              0,
-              Math.PI * 2
-            );
-
-            ctx.strokeStyle = "#00ff66";
-
-            ctx.lineWidth = 4;
-
-            ctx.stroke();
-
-
-            // 中心に赤い点を描画
-            ctx.beginPath();
-
-            ctx.arc(
-              x,
-              y,
-              5,
-              0,
-              Math.PI * 2
-            );
-
-            ctx.fillStyle = "#ff3333";
-
-            ctx.fill();
-
-
-            // 円の大きさを表示
-            ctx.fillStyle = "#00ff66";
-
-            ctx.font = "16px sans-serif";
-
-            ctx.fillText(
-              "Circle",
-              x + radius + 5,
-              y
-            );
-
-          }
-
-          status.textContent =
-            count + "個の円を検出しました！";
-
-        } else {
-
-          status.textContent =
-            "円を探しています...";
-
-        }
-
-      } catch (error) {
-
-        console.error(
-          "円認識エラー:",
-          error
-        );
-
-        status.textContent =
-          "画像処理エラーが発生しました。";
-
-      } finally {
-
-        isProcessing = false;
-
-      }
-
-    }
-
-
-    // =====================================
-    // ⑨ カメラを停止
-    // =====================================
-
-    function stopCamera() {
-
-      isRunning = false;
-
-      if (timer) {
-
-        clearInterval(timer);
-
-        timer = null;
-
-      }
-
-      if (stream) {
-
-        stream.getTracks().forEach(
-          track => track.stop()
-        );
-
-        stream = null;
-
-      }
-
-      video.pause();
-
-      video.srcObject = null;
-
-      ctx.clearRect(
-        0,
-        0,
-        overlay.width,
-        overlay.height
-      );
-
-      deleteOpenCVImages();
-
-      status.textContent =
-        "カメラを停止しました。";
-
-    }
-
-
-    // =====================================
-    // ⑩ 停止ボタン
-    // =====================================
-
-    stopButton.addEventListener(
-      "click",
-      function() {
-
-        stopCamera();
-
-      }
-    );
-
-
-    // =====================================
-    // ⑪ 最初にOpenCVを読み込む
-    // =====================================
-
-    initializeOpenCV();
-
-  </script>
-
+  });
+
+  renderer.render(scene, camera);
+}
+animate();
+</script>
 </body>
 </html>
