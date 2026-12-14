@@ -875,27 +875,33 @@ const statusEl = document.getElementById('status');
 
 /* Blenderで作ったモデルを最初から読み込む */
 
-const modelFileName = 'sadako4.glb';
+// GitHub Pagesにアップロードした3DモデルのURL
+const modelFileName =
+  new URL('./sadako4.glb', window.location.href).href;
 
-statusEl.textContent = '3Dモデルを読み込んでいます...';
+statusEl.textContent = 'GitHubから3Dモデルを読み込んでいます...';
 
 loader.load(
   modelFileName,
 
-  // 読み込み成功
   (gltf) => {
     setModel(gltf.scene, gltf.animations);
-    statusEl.textContent = 'Blenderの3Dモデルを読み込みました！';
+    statusEl.textContent = '3Dモデルを自動読み込みしました！';
   },
 
-  // 読み込み中
-  undefined,
+  (progress) => {
+    if (progress.total > 0) {
+      const percent = Math.round(
+        progress.loaded / progress.total * 100
+      );
+      statusEl.textContent = 'モデル読み込み中：' + percent + '%';
+    }
+  },
 
-  // 読み込み失敗
   (error) => {
-    console.error(error);
+    console.error('モデル読み込みエラー:', error);
     statusEl.textContent =
-      '3Dモデルを読み込めませんでした。ファイル名や保存場所を確認してください。';
+      'モデルを読み込めませんでした。開発者ツールのConsoleを確認してください。';
   }
 );
 
