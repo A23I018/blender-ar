@@ -841,44 +841,14 @@ function normalizeModel(object) {
   return outer;
 }
 
-/* モデル未選択でも配置を確認できるデフォルトモデル（キノコ） */
-function makeDefaultModel() {
-  const g = new THREE.Group();
-  const stem = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.20, 0.30, 0.55, 24),
-    new THREE.MeshStandardMaterial({ color: 0xfff2dd, roughness: 0.7 })
-  );
-  stem.position.y = 0.275;
-  const cap = new THREE.Mesh(
-    new THREE.SphereGeometry(0.5, 32, 20, 0, Math.PI * 2, 0, Math.PI / 2),
-    new THREE.MeshStandardMaterial({ color: 0xe23b3b, roughness: 0.45 })
-  );
-  cap.position.y = 0.52;
-  cap.scale.y = 0.82;
-  g.add(stem, cap);
-  const spotMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 });
-  [[0.18, 0.82, 0.30], [-0.26, 0.72, 0.26], [0.02, 0.93, -0.18], [-0.12, 0.80, -0.34]]
-    .forEach(([x, y, z]) => {
-      const spot = new THREE.Mesh(new THREE.SphereGeometry(0.085, 16, 12), spotMat);
-      spot.position.set(x, y, z);
-      spot.scale.y = 0.45;
-      g.add(spot);
-    });
-  const eyeMat = new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.3 });
-  [-0.11, 0.11].forEach((x) => {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.045, 16, 12), eyeMat);
-    eye.position.set(x, 0.36, 0.24);
-    g.add(eye);
-  });
-  return normalizeModel(g);
-}
 
 const spinGroup = new THREE.Group();   // 回転用
 const modelGroup = new THREE.Group();  // 位置・向き・スケール用
 modelGroup.add(spinGroup);
 scene.add(modelGroup);
 
-let currentModel = makeDefaultModel();
+//// 最初は空のモデルを用意する
+let currentModel = new THREE.Group();
 spinGroup.add(currentModel);
 let mixer = null;
 
@@ -903,14 +873,31 @@ function setModel(object, animations) {
 const loader = new GLTFLoader();
 const statusEl = document.getElementById('status');
 
-/* ?model=model.glb のように同じフォルダのモデルを自動で読む */
-const modelParam = new URLSearchParams(location.search).get('model');
-if (modelParam) {
-  loader.load(modelParam,
-    (gltf) => setModel(gltf.scene, gltf.animations),
-    undefined,
-    () => { statusEl.textContent = 'モデル ' + modelParam + ' を読み込めませんでした'; });
-}
+/* Blenderで作ったモデルを最初から読み込む */
+
+const modelFileName = 'sadako.glb';
+
+statusEl.textContent = '3Dモデルを読み込んでいます...';
+
+loader.load(
+  modelFileName,
+
+  // 読み込み成功
+  (gltf) => {
+    setModel(gltf.scene, gltf.animations);
+    statusEl.textContent = 'Blenderの3Dモデルを読み込みました！';
+  },
+
+  // 読み込み中
+  undefined,
+
+  // 読み込み失敗
+  (error) => {
+    console.error(error);
+    statusEl.textContent =
+      '3Dモデルを読み込めませんでした。ファイル名や保存場所を確認してください。';
+  }
+);
 
 /* ファイル選択でBlenderから書き出した .glb を読み込む */
 document.getElementById('modelFile').addEventListener('change', async (event) => {
